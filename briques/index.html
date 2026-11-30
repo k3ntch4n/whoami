@@ -135,7 +135,7 @@ canvas{display:block;width:100%;aspect-ratio:160/144;background:var(--lcd0);imag
   </div>
 
   <div class="spk"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <div class="help">Clavier : flèches · X / Z tourner · Entrée start · Maj select (son)</div>
+  <div class="help">Clavier : flèches · X / Z tourner · Entrée start · Maj select (son) · Manette branchée : ça marche direct</div>
 </div>
 
 <script>
@@ -176,7 +176,7 @@ const sfx={
   over:()=>[392,330,262,196,131].forEach((f,i)=>beep(f,.16,.06,null,i*.14)),
   ui:()=>beep(880,.05,.04),
 };
-function buzz(ms){try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}}
+function buzz(ms){try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}try{const t=Array.isArray(ms)?ms.reduce((a,b)=>a+b,0):ms;rumble(t,t>=150?1:.4)}catch(e){}}
 
 // ---------- état ----------
 let state='title',board,cur,next,bag=[],score,lines,level,startLevel=0,fallT,clearRows=[],animT=0,overRow=0,newHi=false;
@@ -264,6 +264,28 @@ addEventListener('keyup',e=>{const b=KEYS[e.code];if(!b)return;release(b);if(!dp
 addEventListener('blur',()=>Object.keys(held).forEach(release));
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play')state='pause'});
 
+// ---------- manette ----------
+// Xbox / PlayStation / Switch Pro (mapping standard) : croix ou stick gauche, bouton droit = A, bouton du bas = B,
+// boutons du haut/gauche aussi, gâchettes LB/RB pour tourner, Start/Options = start, Back/Share = select.
+const padPrev={};let padIdx=null;
+addEventListener('gamepadconnected',e=>{padIdx=e.gamepad.index;sfx.ui&&ac&&sfx.ui()});
+addEventListener('gamepaddisconnected',e=>{if(e.gamepad.index===padIdx){padIdx=null;Object.keys(padPrev).forEach(b=>{if(padPrev[b]){padPrev[b]=false;release(b)}})}});
+function currentPad(){try{const ps=navigator.getGamepads?navigator.getGamepads():[];if(padIdx!=null&&ps[padIdx])return ps[padIdx];for(const p of ps)if(p&&p.connected){padIdx=p.index;return p}}catch(e){}return null}
+function pollPad(){
+  const p=currentPad();if(!p)return;
+  const B=i=>!!(p.buttons[i]&&(p.buttons[i].pressed||p.buttons[i].value>.5));
+  const ax=p.axes[0]||0,ay=p.axes[1]||0,T=.5;
+  const want={
+    left:B(14)||ax<-T, right:B(15)||ax>T, up:B(12)||ay<-.8, down:B(13)||ay>T,
+    a:B(1)||B(3)||B(5), b:B(0)||B(2)||B(4), start:B(9), select:B(8),
+  };
+  for(const b in want){
+    if(want[b]&&!padPrev[b]){padPrev[b]=true;press(b);if(['left','right','up','down'].includes(b))dp.className='dpad tilt-'+b[0]}
+    else if(!want[b]&&padPrev[b]){padPrev[b]=false;release(b);if(!dpDir&&!['left','right','up','down'].some(d=>want[d]))dp.className='dpad'}
+  }
+}
+function rumble(ms,strong){try{const p=currentPad();p&&p.vibrationActuator&&p.vibrationActuator.playEffect('dual-rumble',{duration:ms,strongMagnitude:strong,weakMagnitude:.6})}catch(e){}}
+
 // ---------- dessin ----------
 const R=(x,y,w,h,c)=>{g.fillStyle=P[c];g.fillRect(x,y,w,h)};
 function txt(s,x,y,c=3,sz=8,align='left'){g.font=`${sz}px "Press Start 2P", monospace`;g.textBaseline='top';g.textAlign=align;g.fillStyle=P[c];g.fillText(s,x,y)}
@@ -339,6 +361,7 @@ function drawTitle(now){
 let last=performance.now();
 function frame(now){
   const dt=Math.min(100,now-last);last=now;
+  pollPad();
   if(state==='play'&&cur){
     for(const d of ['left','right']){if(held[d]){rep[d]-=dt;while(rep[d]<=0&&cur&&state==='play'){move(d==='left'?-1:1);rep[d]+=ARR}}}
     if(held.down&&cur){rep.down-=dt;while(rep.down<=0&&cur&&state==='play'){step(true);rep.down+=SOFT}fallT=0}
