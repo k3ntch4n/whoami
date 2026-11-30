@@ -63,6 +63,7 @@ body{
 .bezel .bt{position:absolute;top:1.4cqw;left:50%;transform:translateX(-50%);background:var(--bezel);padding:0 1.6cqw;
   font:800 italic 1.9cqw var(--brand);letter-spacing:.2em;color:#d7d5de;white-space:nowrap}
 .led{position:absolute;left:3.2cqw;top:2.2cqw;width:2cqw;height:2cqw;border-radius:50%;background:var(--led);box-shadow:0 0 2cqw var(--led)}
+.led.pad{background:#3bd16f;box-shadow:0 0 2cqw #3bd16f}
 .led+span{position:absolute;left:6cqw;top:2.3cqw;font:800 1.5cqw var(--brand);color:#c9c8d3;letter-spacing:.1em}
 canvas{display:block;width:100%;aspect-ratio:160/144;background:var(--lcd0);image-rendering:pixelated;
   box-shadow:inset 0 0 0 .4cqw rgba(0,0,0,.25)}
@@ -114,7 +115,7 @@ canvas{display:block;width:100%;aspect-ratio:160/144;background:var(--lcd0);imag
   <div class="top"><i>◁</i>OFF · ON<i>▷</i></div>
   <div class="bezel">
     <span class="bt">AFFICHAGE À POINTS · SON MONO</span>
-    <div class="led"></div><span>PILE</span>
+    <div class="led" id="led"></div><span id="ledtxt">PILE</span>
     <canvas id="lcd" width="640" height="576" aria-label="Écran du jeu"></canvas>
   </div>
   <div class="brand">Tamou<small>· 8</small></div>
@@ -271,14 +272,25 @@ const padPrev={};let padIdx=null;
 addEventListener('gamepadconnected',e=>{padIdx=e.gamepad.index;sfx.ui&&ac&&sfx.ui()});
 addEventListener('gamepaddisconnected',e=>{if(e.gamepad.index===padIdx){padIdx=null;Object.keys(padPrev).forEach(b=>{if(padPrev[b]){padPrev[b]=false;release(b)}})}});
 function currentPad(){try{const ps=navigator.getGamepads?navigator.getGamepads():[];if(padIdx!=null&&ps[padIdx])return ps[padIdx];for(const p of ps)if(p&&p.connected){padIdx=p.index;return p}}catch(e){}return null}
+let padShown=false;
+function showPad(on){if(on===padShown)return;padShown=on;const l=document.getElementById('led'),t=document.getElementById('ledtxt');if(l)l.classList.toggle('pad',on);if(t)t.textContent=on?'MANETTE':'PILE'}
+// croix "chapeau" des manettes non reconnues (beaucoup de manettes PS4/PC génériques) : un seul axe qui vaut -1 haut, -0.43 droite, 0.14 bas, 0.71 gauche
+function hat(p){const v=p.axes[9];const d={};if(typeof v!=='number'||v>1.1||v<-1.1)return d;const n=k=>Math.abs(v-k)<.1;
+  if(n(-1)||n(-.714)||n(1))d.up=true;if(n(-.714)||n(-.429)||n(-.143))d.right=true;if(n(-.143)||n(.143)||n(.429))d.down=true;if(n(.429)||n(.714)||n(1))d.left=true;return d}
 function pollPad(){
-  const p=currentPad();if(!p)return;
+  const p=currentPad();showPad(!!p);if(!p)return;
   const B=i=>!!(p.buttons[i]&&(p.buttons[i].pressed||p.buttons[i].value>.5));
   const ax=p.axes[0]||0,ay=p.axes[1]||0,T=.5;
-  const want={
-    left:B(14)||ax<-T, right:B(15)||ax>T, up:B(12)||ay<-.8, down:B(13)||ay>T,
-    a:B(1)||B(3)||B(5), b:B(0)||B(2)||B(4), start:B(9), select:B(8),
-  };
+  let want;
+  if(p.mapping==='standard'){
+    want={left:B(14)||ax<-T,right:B(15)||ax>T,up:B(12)||ay<-.8,down:B(13)||ay>T,
+      a:B(1)||B(3)||B(5),b:B(0)||B(2)||B(4),start:B(9),select:B(8)};
+  }else{
+    // manette non reconnue : disposition PS4 brute (□ ✕ ○ △ = 0 1 2 3, Share 8, Options 9), croix sur boutons 12-15 ou sur un axe chapeau
+    const h=hat(p);
+    want={left:B(14)||h.left||ax<-T,right:B(15)||h.right||ax>T,up:B(12)||h.up||ay<-.8,down:B(13)||h.down||ay>T,
+      a:B(2)||B(3)||B(5),b:B(1)||B(0)||B(4),start:B(9)||B(11),select:B(8)||B(10)};
+  }
   for(const b in want){
     if(want[b]&&!padPrev[b]){padPrev[b]=true;press(b);if(['left','right','up','down'].includes(b))dp.className='dpad tilt-'+b[0]}
     else if(!want[b]&&padPrev[b]){padPrev[b]=false;release(b);if(!dpDir&&!['left','right','up','down'].some(d=>want[d]))dp.className='dpad'}
